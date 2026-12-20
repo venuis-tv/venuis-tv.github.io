@@ -1,0 +1,21 @@
+﻿
+<krpano version="1.20.12">
+    <view
+        hlookat="0"
+        vlookat="0"
+        fov="100"
+        fovmin="30"
+        fovmax="120"
+        limitview="auto"
+    />
+
+    <image>
+        <flat url="panos/varaha-cave-temple.jpg"/>
+    </image>
+
+    <control
+        mousetype="drag2d"
+        zoomtocursor="true"
+        touchzoom="true"
+    />
+</krpano>
