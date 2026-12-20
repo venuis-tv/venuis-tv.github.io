@@ -1,0 +1,189 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Генератор ссылок</title>
+<style>
+body{font-family:Arial,sans-serif;max-width:1000px;margin:25px auto;padding:15px;background:#f5f5f5;color:#222}
+.item{background:white;padding:12px;margin:10px 0;border:1px solid #ddd;overflow-wrap:anywhere}
+.item strong{display:block;margin-bottom:8px}
+a{color:#075db5}
+button{padding:8px 12px;margin-top:8px;cursor:pointer}
+#status{background:white;padding:12px;border:1px solid #ddd;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+
+<h2>Генератор ссылок GitHub Pages</h2>
+<div id="status">Загрузка списка файлов...</div>
+<div id="results"></div>
+
+<script>
+(async function(){
+
+// АВТОМАТИЧЕСКОЕ ОПРЕДЕЛЕНИЕ GITHUB
+function detectGitHub(){
+
+    const host = location.hostname.toLowerCase();
+
+    if(!host.endsWith(".github.io")){
+        throw new Error("Не удалось определить GitHub Pages по адресу сайта.");
+    }
+
+    const owner = host.slice(0,-".github.io".length);
+
+    // Для корневого сайта username.github.io
+    // имя репозитория всегда username.github.io
+    const repo = owner + ".github.io";
+    const basePath = "";
+
+    return {OWNER:owner,REPO:repo,BASE:basePath};
+}
+
+const {OWNER,REPO,BASE} = detectGitHub();
+
+const ORIGINAL =
+"PGtycGFubz48aW5jbHVkZSB1cmw9Ii9cL2dldHRyYWZ1cy5naXRodWIuaW8vc2Vya2FiL25ldy54bWwiLz48L2tycGFubz4";
+
+const status = document.getElementById("status");
+const results = document.getElementById("results");
+
+async function makeHash(value){
+
+    const data = new TextEncoder().encode(value);
+    const hash = await crypto.subtle.digest("SHA-512", data);
+
+    let binary = "";
+    new Uint8Array(hash).forEach(byte=>{
+        binary += String.fromCharCode(byte);
+    });
+
+    return btoa(binary)
+        .replace(/\+/g,"-")
+        .replace(/\//g,"_")
+        .replace(/=+$/,"");
+}
+
+function encodePath(path){
+    return path.split("/")
+        .map(part=>encodeURIComponent(part))
+        .join("/");
+}
+
+async function main(){
+
+    status.textContent = "Подключение к " + OWNER + "/" + REPO;
+
+    const repoResponse = await fetch(
+        `https://api.github.com/repos/${OWNER}/${REPO}`,
+        {headers:{"Accept":"application/vnd.github+json"}}
+    );
+
+    if(!repoResponse.ok){
+        const details = await repoResponse.text();
+        throw new Error("GitHub API: HTTP " + repoResponse.status + ". " + details);
+    }
+
+    const repoData = await repoResponse.json();
+    const BRANCH = repoData.default_branch;
+
+    const apiUrl =
+        `https://api.github.com/repos/${OWNER}/${REPO}/git/trees/${BRANCH}?recursive=1`;
+
+    status.textContent = "Получаю список файлов из " + OWNER + "/" + REPO;
+
+    const response = await fetch(apiUrl,{
+        headers:{"Accept":"application/vnd.github+json"}
+    });
+
+    if(!response.ok){
+        const details = await response.text();
+        throw new Error("GitHub API: HTTP " + response.status + ". " + details);
+    }
+
+    const data = await response.json();
+
+    if(!data.tree){
+        throw new Error("GitHub не вернул список файлов.");
+    }
+
+    const files = data.tree
+        .filter(file =>
+            file.type === "blob" &&
+            /\.html?$/i.test(file.path) &&
+            !/(^|\/)(index|404|generator)\.html?$/i.test(file.path)
+        )
+        .sort((a,b)=>a.path.localeCompare(b.path));
+
+    if(!files.length){
+        status.textContent = "HTML-файлы не найдены.";
+        return;
+    }
+
+    status.textContent =
+        "Найдено файлов: " + files.length + ". Создаю ссылки...";
+
+    const fragment = document.createDocumentFragment();
+
+    for(const file of files){
+
+        const slug = file.path.replace(/\.html?$/i,"");
+
+        const tail = await makeHash(slug + "-" + ORIGINAL);
+
+        const url =
+            location.origin + BASE + "/" +
+            encodePath(slug) +
+            "?.2tv;base64," + tail;
+
+        const item = document.createElement("div");
+        item.className = "item";
+
+        const title = document.createElement("strong");
+        title.textContent = file.path;
+
+        const link = document.createElement("a");
+        link.href = url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = url;
+
+        const button = document.createElement("button");
+        button.textContent = "Копировать ссылку";
+
+        button.onclick = async ()=>{
+            try{
+                await navigator.clipboard.writeText(url);
+                button.textContent = "Скопировано";
+            }catch(error){
+                button.textContent = "Ошибка копирования";
+            }
+        };
+
+        item.append(
+            title,
+            link,
+            document.createElement("br"),
+            button
+        );
+
+        fragment.appendChild(item);
+    }
+
+    results.appendChild(fragment);
+
+    status.textContent =
+        "Готово! Создано ссылок: " + files.length +
+        (data.truncated ? ". Внимание: GitHub вернул неполное дерево." : "");
+}
+
+main().catch(error=>{
+    status.textContent = "Ошибка: " + error.message;
+});
+
+})();
+</script>
+</body>
+</html>
